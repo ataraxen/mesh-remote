@@ -4,12 +4,14 @@
 
 ## 简体中文
 
-准备一台运行 Apollo 或 Sunshine 的 Windows 宿主机，以及一台能安装 EasyTier 和 Moonlight 的控制端。同一局域网内可先直连。如果校园 Wi-Fi 隔离了设备，或两端不在同一个可互通的网络，使用双方均可访问的私有中继。
+> 如果你使用 AI Coding Agent（Claude Code / Codex / Cursor / Antigravity），可以直接让 Agent 阅读仓库根目录的 [AGENTS.md](../AGENTS.md) 协助完成环境探测与全流程部署。
 
-1. **选择网段。** 为本次部署生成强随机网络密钥。所有节点使用相同的组网名和密钥，各自使用不同的虚拟地址。示例宿主机用 10.77.0.10/24，控制端用 10.77.0.20/24。若与现有 LAN、VPN 或代理 TUN 冲突，换一个私网网段。
-2. **准备 EasyTier。** 下载适合宿主机架构的 CLI 包，解压到项目内的 easytier/win/，保留包中的 DLL 和驱动文件。组网客户端请选对应操作系统的包。[EasyTier v2.6.4 发布页](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) · [移动端配置](HARMONYOS_AND_MOBILE_GUIDE.md)
-3. **配置初始节点。** 使用云中继时，先按下方步骤部署，并把 Windows 模板中的 relay.example.com 换成自己的中继域名。使用同一 LAN 时，删除 Windows 模板内的两个 [[peer]] 段，把控制端初始节点设为 TCP 协议、宿主机的实际局域网 IP、端口 11010，按需对该 LAN 放行 Windows 上的 TCP 11010。[云中继部署步骤](#linux-relay-setup)
-4. **启动 Windows 节点。** 在仓库根目录复制模板，然后编辑 .local/windows.toml，填写组网名、密钥、宿主机虚拟地址和初始节点。
+准备一台运行 **Foundation Sunshine**（推荐）/ Apollo / Sunshine 的 Windows 宿主机（校园网场景强烈建议优先接**有线网线**），以及一台安装了 EasyTier 和 Moonlight（HarmonyOS NEXT 强烈推荐 **Moonlight V+**）的控制端。
+
+1. **规划网段与强随机密钥。** 使用 `openssl rand -hex 32` 等生成强随机密钥。所有节点使用相同的 `network_name` 与 `network_secret`，并分配各自独立的虚拟 IPv4（示例宿主机 `10.77.0.10/24`，平板 `10.77.0.20/24`）。若与本地 LAN、VPN 或代理网段冲突，换一组私网地址。
+2. **准备 EasyTier 二进制包。** 从 [EasyTier v2.6.4 发布页](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 下载 Windows CLI 压缩包，解压至 `.gitignore` 忽略目录 `easytier/win/`（保留全部 DLL/驱动）。平板端安装对应系统版本。[移动端与鸿蒙指南](HARMONYOS_AND_MOBILE_GUIDE.md)
+3. **部署可选 Linux 云中继（校园无线隔离或校外访问必备）。** 若两端在无线网被 AP 隔离或处于对称 NAT 下无法直连，先按下方 [Linux relay setup](#linux-relay-setup) 在有公网 IPv4 的 Linux 服务器部署私有中继，并把宿主机模板中的 `relay.example.com` 替换为你的中继地址/域名。若明确同一无隔离 LAN 直连，可删除模板内两个 `[[peer]]` 块，并在控制端指向宿主机局域网 UDP/TCP `11010`。
+4. **生成并启动宿主机配置。** 在仓库根目录复制模板到 `.local/windows.toml`，填入 `network_name`、`network_secret`、虚拟 IP 与中继地址；若宿主机已插有线且直连链路支持 `1500B` MTU，可参考模板末尾注释开启 `mtu = 1460`（加密后生效 `NlMtu = 1440`，消除 `1392B` 视频包分片）：
 
    ~~~powershell
    New-Item -ItemType Directory -Force .local | Out-Null
@@ -18,34 +20,42 @@
    }
    ~~~
 
-   保存配置后，在管理员 PowerShell 的仓库目录启动 EasyTier，保持终端运行。可用第二个终端执行 easytier-cli.exe peer 和 route 检查路径。
+   校验语法后在管理员 PowerShell 运行（确认可稳定运行后可配置开机自启任务；**注意**：从 Wi-Fi 切换插拔网线后需重启 EasyTier 让 `bind_device=true` 绑定有线网卡）：
 
    ~~~powershell
    if (Select-String -Quiet -SimpleMatch '<REPLACE_WITH_A_UNIQUE_SECRET>' .\.local\windows.toml) {
-       throw '请先设置自己的组网密钥。'
+       throw '请先在 .local\windows.toml 设置自己的强随机组网密钥。'
    }
    & .\easytier\win\easytier-core.exe --check-config --disable-env-parsing -c .\.local\windows.toml *> $null
-   if ($LASTEXITCODE -ne 0) { throw 'EasyTier 无法读取配置，请检查 TOML。' }
+   if ($LASTEXITCODE -ne 0) { throw 'EasyTier TOML 配置校验失败，请检查语法。' }
    & .\easytier\win\easytier-core.exe --disable-env-parsing -c .\.local\windows.toml *> $null
    ~~~
 
-5. **连接控制端。** 在 EasyTier 填写相同的组网名和密钥，使用控制端自己的虚拟地址及第 3 步选定的初始节点。使用云中继时，模板支持 TCP 33445 或 UDP 33446。若校园网限制 UDP，核对 TCP 端点在两端是否均可达。
-6. **配置并配对串流。** 在宿主机安装串流软件，访问 https://localhost:47990 完成初次设置。关闭 UPnP，将管理网页设为仅本机。管理员 PowerShell 中可用下列脚本限制 Windows 上该程序的本地入站允许规则。按实际安装路径和地址替换参数，可先加 -WhatIf 预览。[Apollo 下载](https://github.com/ClassicOldSong/Apollo/releases) · [Sunshine 下载](https://github.com/LizardByte/Sunshine/releases)
+5. **配置控制端与代理共存。**
+   - 在平板 EasyTier 填入相同的网络名与密钥、独立虚拟 IP，务必开启**延迟优先**、**多线程**、**禁用 IPv6**、**禁用 TCP 打洞**，压缩保持 `None`。
+   - 若宿主机开启了 Clash Verge Rev / Mihomo TUN，使用 [clash-verge-mesh-patch.js](../windows/clash-verge-mesh-patch.js) 排除组网网段和中继公网 IP，确保原有代理与 DNS 策略完全不受干扰。
+6. **配置串流服务端、防火墙与平板显示。**
+   - 安装 Foundation Sunshine（勾选虚拟显示器组件），参考 [sunshine-recommended.conf](../windows/sunshine-recommended.conf) 配置 `origin_web_ui_allowed = pc`、`upnp = disabled`、`ZakoHDR` 虚拟屏与动态 `fec_auto`。
+   - 管理员 PowerShell 执行防火墙收口（可先加 `-WhatIf` 预览）：
+     ~~~powershell
+     .\windows\Set-StreamingFirewall.ps1 -ProgramPath "$env:ProgramFiles\Sunshine\sunshine.exe" -HostMeshIP 10.77.0.10 -MeshSubnet 10.77.0.0/24
+     ~~~
+   - 在 Moonlight V+ 手动添加 `10.77.0.10` 完成 PIN 配对，按 [鸿蒙平板调优指南](HARMONYOS_AND_MOBILE_GUIDE.md) 设为 `2360×1552@60`（3:2）、`HEVC`、`buffers=4`、`pts=off`。
+   - 若串流连接后 Windows 虚拟屏缩放比例不合适，在串流中执行 `.\windows\Set-VirtualDisplayScale.ps1 -ScalePercent 150` 单独固定虚拟屏 DPI。
+   - 检查连通与直连延迟：`.\windows\Verify-Mesh.ps1 -HostMeshIP 10.77.0.10 -EasyTierCli .\easytier\win\easytier-cli.exe` 及 `easytier-cli.exe peer` / `route`。
 
-   ~~~powershell
-   .\windows\Set-StreamingFirewall.ps1 -ProgramPath "$env:ProgramFiles\Apollo\sunshine.exe" -HostMeshIP 10.77.0.10 -MeshSubnet 10.77.0.0/24
-   ~~~
-
-   在 Moonlight 手动添加宿主机虚拟 IP，用宿主机管理页完成 PIN 配对。以 1080p / 60 FPS 启动串流，检查画面、音频和输入。可从另一台入网的 Windows 设备运行 Verify-Mesh.ps1 检查 TCP 连通性。[Moonlight 下载](https://moonlight-stream.org/) · [日常验证](../README.md#日常快速体检与常用命令)
+---
 
 ## English
 
-Start with a Windows host running Apollo or Sunshine and a client that supports EasyTier and Moonlight. Try a direct LAN connection if the devices can reach each other. Use a private relay reachable from both sides if campus Wi-Fi isolates clients or the devices are on separate networks.
+> If you use an AI coding agent (Claude Code, Codex, Cursor, or Antigravity), point it at [AGENTS.md](../AGENTS.md) so it can inspect your host environment read-only and guide deployment automatically.
 
-1. **Choose a mesh subnet.** Generate a strong random network secret. Use the same network name and secret on all nodes and assign each device its own virtual IP. The example uses 10.77.0.10/24 for the host and 10.77.0.20/24 for the client. Choose another private subnet if it overlaps with a LAN, VPN, or proxy TUN interface.
-2. **Get EasyTier.** Download the CLI package for the host's architecture and extract it into easytier/win/ in the checkout. Keep the bundled DLLs and driver files beside the executables. Choose a client package for the other device's operating system. [EasyTier v2.6.4 release](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) · [Mobile setup (中文)](HARMONYOS_AND_MOBILE_GUIDE.md)
-3. **Set the initial peer.** For a cloud relay, follow the steps below and replace relay.example.com with your relay address in the Windows template. For LAN use, remove both [[peer]] blocks from the Windows template, then point the client at the Windows host's actual LAN IP on TCP port 11010. Allow inbound TCP 11010 from the LAN if the host firewall requires it. [Linux relay setup](#linux-relay-setup)
-4. **Start the Windows mesh node.** Copy the template from the repository root and edit .local/windows.toml with your network name, secret, host mesh IP, and initial peers.
+Prepare a Windows host running **Foundation Sunshine** (recommended) / Apollo / Sunshine (prefer a **wired Ethernet link** on campus networks to bypass Wi-Fi client isolation) and a client device running EasyTier + Moonlight (**Moonlight V+** recommended on HarmonyOS NEXT).
+
+1. **Choose a mesh subnet and strong random secret.** Generate a unique `network_secret` (e.g., `openssl rand -hex 32`). Use the same `network_name` and `network_secret` across all devices, assigning distinct virtual IPs (`10.77.0.10/24` for the host, `10.77.0.20/24` for the tablet). Pick another RFC1918 subnet if `10.77.0.0/24` overlaps your LAN or VPN.
+2. **Download EasyTier binaries.** Grab the matching Windows CLI package from [EasyTier v2.6.4 release](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) and extract it into git-ignored `easytier/win/` (keep bundled DLLs/drivers). Install the OS-specific EasyTier client on your tablet/phone. [Mobile & HarmonyOS guide (中文)](HARMONYOS_AND_MOBILE_GUIDE.md)
+3. **Deploy an optional Linux relay.** If campus Wi-Fi isolates devices or Symmetric NAT blocks direct traversal, follow [Linux relay setup](#linux-relay-setup) below on a Linux cloud server with public IPv4 and replace `relay.example.com` in `easytier/windows.example.toml`. On an unisolated LAN, remove both `[[peer]]` blocks and point the client directly at the host's LAN IP on port `11010`.
+4. **Configure and start the Windows host node.** Copy `easytier/windows.example.toml` to `.local/windows.toml` and fill in your credentials/peers. When on a wired 1500B MTU campus/LAN direct path, uncomment `mtu = 1460` (`NlMtu = 1440` after EasyTier's 20B encryption deduction) to eliminate inner fragmentation on Moonlight's `1436B` video packets:
 
    ~~~powershell
    New-Item -ItemType Directory -Force .local | Out-Null
@@ -54,7 +64,7 @@ Start with a Windows host running Apollo or Sunshine and a client that supports 
    }
    ~~~
 
-   Save the config, then start EasyTier from an elevated PowerShell at the repository root. Keep that terminal open. Run easytier-cli.exe peer and route from a second terminal to inspect the path.
+   Validate and start EasyTier from elevated PowerShell (restart EasyTier whenever switching between Wi-Fi and Ethernet so `bind_device = true` rebinds the active wired NIC):
 
    ~~~powershell
    if (Select-String -Quiet -SimpleMatch '<REPLACE_WITH_A_UNIQUE_SECRET>' .\.local\windows.toml) {
@@ -65,20 +75,25 @@ Start with a Windows host running Apollo or Sunshine and a client that supports 
    & .\easytier\win\easytier-core.exe --disable-env-parsing -c .\.local\windows.toml *> $null
    ~~~
 
-5. **Join from the client.** In EasyTier, enter the same network name and secret, the client's own virtual address, and the initial peer chosen in step 3. The cloud template offers TCP 33445 or UDP 33446. If campus Wi-Fi restricts UDP, check TCP reachability from both devices.
-6. **Set up streaming and pair.** Install Apollo or Sunshine on the host. Open https://localhost:47990, complete initial setup, disable UPnP, and set management UI access to localhost only. Run the following from elevated PowerShell to scope the program's local inbound allow rules. Substitute your installation path and mesh addresses. Add -WhatIf to preview the changes. [Apollo downloads](https://github.com/ClassicOldSong/Apollo/releases) · [Sunshine downloads](https://github.com/LizardByte/Sunshine/releases)
+5. **Configure client mesh & proxy coexistence.**
+   - On the tablet EasyTier app, enable **Latency First**, **Multi-thread**, **Disable IPv6**, and **Disable TCP Hole Punching**; keep compression `None`.
+   - If using Clash Verge Rev / Mihomo TUN on Windows, apply [clash-verge-mesh-patch.js](../windows/clash-verge-mesh-patch.js) to keep mesh/relay traffic `DIRECT` without touching existing proxy or DNS rules.
+6. **Configure streaming host, firewall, and tablet display.**
+   - Apply settings from [sunshine-recommended.conf](../windows/sunshine-recommended.conf) (`origin_web_ui_allowed = pc`, `upnp = disabled`, `ZakoHDR` virtual display, dynamic `fec_auto`).
+   - Scope host inbound firewall rules (preview with `-WhatIf` first):
+     ~~~powershell
+     .\windows\Set-StreamingFirewall.ps1 -ProgramPath "$env:ProgramFiles\Sunshine\sunshine.exe" -HostMeshIP 10.77.0.10 -MeshSubnet 10.77.0.0/24
+     ~~~
+   - Manually add `10.77.0.10` in Moonlight V+, pair via `https://localhost:47990`, tune `2360×1552@60` (for 3:2 high-DPI tablets), `HEVC`, `buffers=4`, and `pts=off`. If Windows auto-scales the virtual monitor incorrectly while connected, run `.\windows\Set-VirtualDisplayScale.ps1 -ScalePercent 150`.
+   - Verify with `.\windows\Verify-Mesh.ps1 -HostMeshIP 10.77.0.10 -EasyTierCli .\easytier\win\easytier-cli.exe` and `easytier-cli.exe peer` / `route`.
 
-   ~~~powershell
-   .\windows\Set-StreamingFirewall.ps1 -ProgramPath "$env:ProgramFiles\Apollo\sunshine.exe" -HostMeshIP 10.77.0.10 -MeshSubnet 10.77.0.0/24
-   ~~~
-
-   Add the host's virtual IP manually in Moonlight and enter the PIN in the host's management UI. Start a 1080p / 60 FPS stream and verify video, audio, and input. Use Verify-Mesh.ps1 from another Windows mesh node to check TCP connectivity. [Moonlight downloads](https://moonlight-stream.org/) · [Routine checks](../README.en.md#routine-checks-and-commands)
+---
 
 ## Linux relay setup
 
-选择可从两端访问的 Linux 云服务器，需 systemd 247 或更新版。下载并解压与服务器架构匹配的 EasyTier CLI。以下命令在仓库根目录运行，把第一条命令中的二进制路径换成实际路径。
+选择可从两端访问的 Linux 云服务器（需 systemd 247 或更新版），从 [EasyTier v2.6.4 release](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 下载与架构匹配的二进制包并核对校验和后执行：
 
-Use a Linux cloud server reachable from both devices with systemd 247 or later. Download and extract EasyTier for the server's architecture. Run the following from the repository root, substituting the binary's real location in the first command. [EasyTier v2.6.4 release](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4)
+Use a Linux cloud server reachable from both devices with systemd 247 or later. Download EasyTier for the server architecture, verify checksums, and run from the repository root:
 
 ~~~bash
 sudo install -m 0755 ./easytier-core /usr/local/bin/easytier-core
@@ -88,9 +103,9 @@ sudo test -f /etc/mesh-remote/relay.toml ||
 sudoedit /etc/mesh-remote/relay.toml
 ~~~
 
-编辑网络名和密钥，使其与两端一致。按模板在服务器防火墙和云安全组开放 TCP 33445、UDP 33446。若修改了端口，同步更新两层防火墙及客户端的初始节点。
+填写与设备一致的网络名与强随机密钥，并在系统防火墙与云安全组开放入站 **TCP 33445** 和 **UDP 33446**：
 
-Set the same network name and secret as the two devices. Allow incoming TCP 33445 and UDP 33446 in the host firewall and cloud firewall. If you change the ports, update both firewalls and the initial peer addresses on the devices.
+Set the same network name and secret as your devices, and allow incoming **TCP 33445** and **UDP 33446** in both the host firewall and cloud security group:
 
 ~~~bash
 sudo /usr/local/bin/easytier-core --check-config --disable-env-parsing -c /etc/mesh-remote/relay.toml >/dev/null 2>&1 &&
@@ -101,6 +116,6 @@ systemctl is-active mesh-remote-relay.service
 ss -lntu | grep -E ':(33445|33446)\b'
 ~~~
 
-启动失败时检查 TOML 和端口占用。需要流量配额、开机启动或回滚步骤时，请查阅[部署与故障排查](OPERATIONS_AND_TROUBLESHOOTING.md)。
+启动失败、流量配额守护或回滚步骤请参阅 [部署与故障排查手册](OPERATIONS_AND_TROUBLESHOOTING.md)。
 
-If startup fails, check the TOML and whether the ports are already in use. See [deployment and troubleshooting (中文)](OPERATIONS_AND_TROUBLESHOOTING.md) for traffic quotas, startup, and rollback.
+See [Operations and Troubleshooting (中文)](OPERATIONS_AND_TROUBLESHOOTING.md) for monthly traffic quota cutoff, diagnostics, and rollback steps.

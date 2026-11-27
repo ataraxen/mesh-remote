@@ -2,7 +2,7 @@
 hostname = "windows-host"
 ipv4 = "10.77.0.10/24"
 dhcp = false
-listeners = ["tcp://0.0.0.0:11010", "udp://0.0.0.0:11010"]
+listeners = ["udp://0.0.0.0:11010"]
 
 [network_identity]
 network_name = "mesh-remote-example"
@@ -19,3 +19,17 @@ uri = "udp://relay.example.com:33446"
 accept_dns = false
 bind_device = true
 latency_first = true
+multi_thread = true
+# 禁用 IPv6 与 TCP 打洞，强制默认走 UDP，防止校园网下退化为慢速 tcp6
+enable_ipv6 = false
+default_protocol = "udp"
+disable_tcp_hole_punching = true
+enable_kcp_proxy = true
+use_smoltcp = false
+# 0 = None：视频串流本身已压缩，严禁二次压缩以免浪费 CPU 并增加延迟
+data_compress_algo = 0
+# 可选高阶调优：若宿主机已插网线直连且外层链路支持 1500B MTU，可取消下行注释：
+# EasyTier 加密模式会扣减 20B，设为 1460 时虚拟网卡实际生效 NlMtu = 1440，
+# 刚好完整装下 Moonlight 1436B 视频包（1392B+16B RTP+28B IP/UDP），外层总长 1492B <= 1500B，
+# 可消除约 99% 的内层 IPv4 分片并大幅压低丢包率与 FEC 开销；若走公网/PPPoE 出现异常请注释恢复默认 1360。
+# mtu = 1460
