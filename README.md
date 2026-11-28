@@ -1,8 +1,8 @@
-# Mesh Remote · 校园网与鸿蒙平板低延迟远控实战方案
+# Mesh Remote · 校园网环境下鸿蒙低延迟远控windows电脑实战方案
 
 **简体中文** · [English](README.en.md)
 
-面向**高校校园网（对称型 NAT / AP 客户端隔离 / 跨 VLAN）**与 **HarmonyOS NEXT 鸿蒙平板（Moonlight V+）**的低延迟开源远控套件。  
+面向**高校校园网（对称型 NAT / AP 客户端隔离 / 跨 VLAN）** 与 **HarmonyOS NEXT 鸿蒙平板（Moonlight V+）** 的低延迟开源远控套件。  
 **核心特性**：**宿主机有线破隔离直连（实测 8–12 ms / 0.04% 丢包） + 私有云中继自动兜底 + EasyTier 零分片 MTU 调优 + 与 Clash / Mihomo TUN 代理零冲突 + AI Agent 开箱即用。**
 
 > 完整跑通并验证于：**Windows 11 NVIDIA 独显笔记本（支持 NVENC HEVC，物理屏开启 HDR）** + **HarmonyOS NEXT 高分 3:2 鸿蒙平板（日常省电模式）** + **双出口对称 NAT 高校校园网**。
